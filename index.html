@@ -675,7 +675,7 @@ header .nav{min-height:100px}
 </div></div></div></section><section class="section" id="soalan"><div class="wrap faq-layout"><div class="section-head"><div class="eyebrow mb12">Soalan lazim</div><h2>Masih ada persoalan?</h2><p>Ini antara perkara yang biasa ditanya sebelum seseorang mula sebagai ejen.</p></div>
 <div class="faq"><details><summary>Boleh buat secara part-time?</summary><p>Boleh. Anda boleh susun masa untuk berkongsi produk, melayan pertanyaan customer dan buat follow-up.</p></details><details><summary>Belum ada pengalaman sales, boleh join?</summary><p>Boleh. Anda boleh kenali peluang ini dahulu dan belajar cara approach customer secara berperingkat bersama team.</p></details><details><summary>Bagaimana komisen dikira?</summary><p>Komisen bergantung pada produk dan nilai jualan. Contoh RM192 bagi KoolMan 1.0 HP di atas menunjukkan cara kiraan asasnya.</p></details><details><summary>Bagaimana proses pendaftaran?</summary><p>Leader yang berkongsi pautan ini boleh menerangkan proses pendaftaran, syarat dan sebarang kos berkaitan melalui saluran rasmi.</p></details></div>
 </div></section>
-<section class="final" id="hubungi"><div class="wrap final-inner"><div><h2>Berminat untuk tahu lebih lanjut? Jom chat dengan GOS.</h2><p>Tanya apa-apa sahaja tentang peluang menjadi ejen, contoh komisen atau kelebihan GOS. Kami akan membantu anda memahami langkah seterusnya.</p><span class="referral-leader" hidden="" id="referral-leader"></span></div><a aria-disabled="true" class="btn" data-referral-cta="true" href="#hubungi" rel="noopener noreferrer" target="_blank" title="Pautan WhatsApp akan disambungkan mengikut kod referral leader">Saya nak tahu lebih lanjut</a><div aria-live="polite" class="referral-status" hidden="" id="referral-status" role="status"></div></div></section>
+<section class="final" id="hubungi"><div class="wrap final-inner"><div><h2>Berminat untuk tahu lebih lanjut? Jom chat dengan GOS.</h2><p>Tanya apa-apa sahaja tentang peluang menjadi ejen, contoh komisen atau kelebihan GOS. Kami akan membantu anda memahami langkah seterusnya.</p><span class="referral-leader" hidden="" id="referral-leader"></span></div><a aria-disabled="true" class="btn" data-referral-cta="true" href="#hubungi" rel="noopener noreferrer" target="_blank" title="Pautan WhatsApp akan disambungkan mengikut kod referral leader">Saya nak tahu lebih lanjut</a><div aria-live="polite" class="referral-status" id="referral-status" role="status">Kod referral pada pautan ini tidak sah. Sila minta pautan baharu daripada leader anda.</div></div></section>
 </main>
 <footer><div class="wrap foot"><p><strong>GOS × Singer</strong> · Maklumat harga dan komisen berpandukan terma semasa.</p><p>© <span id="year">2026</span> GOS.</p></div></footer>
 <div class="mobile-cta"><a aria-disabled="true" class="btn" data-referral-cta="true" href="#hubungi" rel="noopener noreferrer" target="_blank" title="Pautan WhatsApp akan disambungkan mengikut kod referral leader">Jom tanya dulu</a></div>
@@ -744,8 +744,12 @@ header .nav{min-height:100px}
       .withFailureHandler(function(){reset('Sambungan WhatsApp tidak dapat disahkan buat masa ini. Sila cuba buka semula link referral.');})
       .resolveGOSReferral(ref);
   }
-  // google.script.url reads the OUTER web-app URL; window.location.search can be the sandboxed iframe URL.
-  if(window.google && google.script && google.script.url && typeof google.script.url.getLocation==='function'){
+  // Primary source: validated query parameter delivered by doGet(e) on the server.
+  // The value contains only A-Z, 0-9, _ and -, or is empty.
+  const serverRef = '<?= referralCode ?>';
+  if(serverRef){
+    useCode(serverRef);
+  } else if(window.google && google.script && google.script.url && typeof google.script.url.getLocation==='function'){
     google.script.url.getLocation(function(loc){
       useCode(loc && loc.parameter && loc.parameter.ref);
     });
