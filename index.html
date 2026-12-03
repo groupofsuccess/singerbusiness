@@ -691,13 +691,15 @@ header .nav{min-height:100px}
   const leaderTag = document.getElementById('referral-leader');
   const FALLBACK_TEXT = 'Untuk chat dengan leader GOS, buka link referral yang leader anda berikan.';
   let ready = false;
+
   function setStatus(message){
+    if (!status) return;
     status.textContent = message;
     status.hidden = !message;
   }
   function reset(message){
     ready = false;
-    leaderTag.hidden = true;
+    if (leaderTag) leaderTag.hidden = true;
     for(const btn of buttons){
       btn.href = '#hubungi';
       btn.setAttribute('aria-disabled','true');
@@ -705,12 +707,11 @@ header .nav{min-height:100px}
     setStatus(message);
   }
   function activate(data){
-    // Only server-verified, HTTPS wa.me destination can activate a CTA.
-    if(!data || data.ok !== true || !/^https:\/\/wa\.me\/601\d{8,9}(?:\?text=.+)?$/.test(data.whatsappUrl||'')){
-      reset('Link referral ini belum dapat disahkan. Minta link yang betul daripada leader anda, ya.');
+    // Fail closed: URL must be the server-approved Malaysian WhatsApp link.
+    if (!data || data.ok !== true || !/^https:\/\/wa\.me\/601\d{8,9}(?:\?text=.+)?$/.test(data.whatsappUrl || '')){
+      reset('Link referral ini belum dapat disahkan. Sila minta link yang betul daripada leader anda.');
       return;
     }
-    const name = String(data.leaderName||'leader anda').slice(0,70);
     ready = true;
     for(const btn of buttons){
       btn.href = data.whatsappUrl;
@@ -719,8 +720,10 @@ header .nav{min-height:100px}
       btn.setAttribute('aria-disabled','false');
       btn.removeAttribute('title');
     }
-    leaderTag.textContent = 'Anda akan berhubung dengan: ' + name;
-    leaderTag.hidden = false;
+    if (leaderTag){
+      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(data.leaderName || 'leader GOS').slice(0,70);
+      leaderTag.hidden = false;
+    }
     setStatus('');
   }
   buttons.forEach(function(btn){
@@ -728,38 +731,25 @@ header .nav{min-height:100px}
       if(ready) return;
       ev.preventDefault();
       document.getElementById('hubungi').scrollIntoView({behavior:'smooth',block:'center'});
-      if(status.hidden) setStatus(FALLBACK_TEXT);
+      if (!status || status.hidden) setStatus(FALLBACK_TEXT);
     });
   });
-  function useCode(code){
-    const ref = String(code||'').trim().toUpperCase();
-    if(!ref){ reset(''); return; }
-    if(!/^[A-Z0-9_-]{3,24}$/.test(ref)){
-      reset('Kod referral pada pautan ini tidak sah. Sila minta pautan baharu daripada leader anda.');return;
-    }
-    setStatus('Sedang sambungkan anda dengan leader…');
-    if(!(window.google && google.script && google.script.run && typeof google.script.run.withSuccessHandler==='function')){
-      reset('');
-      return;
-    }
-    google.script.run
-      .withSuccessHandler(activate)
-      .withFailureHandler(function(){reset('Sambungan WhatsApp tidak dapat disahkan buat masa ini. Sila cuba buka semula link referral.');})
-      .resolveGOSReferral(ref);
-  }
-  // V33: Code.gs replaces this literal marker on the server before serving the page.
-  // If older Code.gs is accidentally deployed, ignore the marker and read the URL
-  // through google.script.url rather than treating it as an invalid referral.
-  const serverRef = '[[GOS_SERVER_REF]]';
-  if(/^[A-Z0-9_-]{3,24}$/.test(serverRef)){
-    useCode(serverRef);
-  } else if(window.google && google.script && google.script.url && typeof google.script.url.getLocation==='function'){
-    google.script.url.getLocation(function(loc){
-      const queryRef = loc && loc.parameter && loc.parameter.ref;
-      useCode(queryRef || new URLSearchParams(window.location.search).get('ref'));
-    });
+
+  // V34: Code.gs injects the VERIFIED referral result into the HTML on the server.
+  // No dependence on google.script.url.getLocation(), iframe query strings or
+  // asynchronous google.script.run calls before WhatsApp buttons can work.
+  // The marker is a harmless string if files from different versions are mixed.
+  const verifiedReferral = '[[GOS_VERIFIED_REFERRAL]]';
+  if (typeof verifiedReferral === 'string'){
+    reset('Fail Index.html dan Code.gs tidak sepadan. Sila kemas kini kedua-duanya ke V34.');
+  } else if (verifiedReferral && verifiedReferral.ok === true){
+    activate(verifiedReferral);
+  } else if (verifiedReferral && verifiedReferral.reason === 'missing'){
+    reset('');
+  } else if (verifiedReferral && verifiedReferral.reason === 'invalid'){
+    reset('Kod referral pada pautan ini tidak sah. Sila minta pautan yang betul daripada leader anda.');
   } else {
-    useCode(new URLSearchParams(window.location.search).get('ref'));
+    reset('Link referral ini belum dapat disahkan. Sila minta link yang betul daripada leader anda.');
   }
 })();
 </script></body>
