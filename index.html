@@ -686,71 +686,101 @@ header .nav{min-height:100px}
 <script>
 (function(){
   'use strict';
+  // GOS V36: GitHub Pages is STATIC. Resolve referral with the Google Apps Script JSONP endpoint.
+  // No google.script.run, Apps Script HTML template variables or placeholder markers on GitHub.
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxcYJUw1o-c7Odg3W3ZN2WTNeixRXpOAzUaTIqJmS4QjPXcfCiyqClmUqHMvFF_4SvgnA/exec';
+  const CALLBACK = 'GOSReferralCallback';
   const buttons = Array.from(document.querySelectorAll('[data-referral-cta]'));
   const status = document.getElementById('referral-status');
   const leaderTag = document.getElementById('referral-leader');
-  const FALLBACK_TEXT = 'Untuk chat dengan leader GOS, buka link referral yang leader anda berikan.';
+  const params = new URLSearchParams(window.location.search);
+  const code = String(params.get('ref') || '').trim().toUpperCase();
   let ready = false;
+  let received = false;
+  let timeoutId = null;
+  let apiScript = null;
 
-  function setStatus(message){
+  function setStatus(message) {
     if (!status) return;
     status.textContent = message;
     status.hidden = !message;
   }
-  function reset(message){
+  function reset(message) {
     ready = false;
     if (leaderTag) leaderTag.hidden = true;
-    for(const btn of buttons){
+    buttons.forEach(function(btn) {
       btn.href = '#hubungi';
-      btn.setAttribute('aria-disabled','true');
-    }
+      btn.setAttribute('aria-disabled', 'true');
+    });
     setStatus(message);
   }
-  function activate(data){
-    // Fail closed: URL must be the server-approved Malaysian WhatsApp link.
-    if (!data || data.ok !== true || !/^https:\/\/wa\.me\/601\d{8,9}(?:\?text=.+)?$/.test(data.whatsappUrl || '')){
-      reset('Link referral ini belum dapat disahkan. Sila minta link yang betul daripada leader anda.');
+  function activate(data) {
+    // Fail closed: never route a visitor to an unverified or malformed WhatsApp link.
+    const url = data && data.whatsappUrl;
+    if (!data || data.ok !== true || typeof url !== 'string' ||
+      !/^https:\/\/wa\.me\/601\d{8,9}\?text=.+$/.test(url)) {
+      reset('Kod referral ini belum dapat disahkan. Sila semak pautan dengan leader anda.');
       return;
     }
     ready = true;
-    for(const btn of buttons){
-      btn.href = data.whatsappUrl;
+    buttons.forEach(function(btn) {
+      btn.href = url;
       btn.target = '_blank';
       btn.rel = 'noopener noreferrer';
-      btn.setAttribute('aria-disabled','false');
+      btn.setAttribute('aria-disabled', 'false');
       btn.removeAttribute('title');
-    }
-    if (leaderTag){
-      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(data.leaderName || 'leader GOS').slice(0,70);
+    });
+    if (leaderTag) {
+      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(data.leaderName || 'leader GOS').slice(0, 70);
       leaderTag.hidden = false;
     }
     setStatus('');
   }
-  buttons.forEach(function(btn){
-    btn.addEventListener('click',function(ev){
-      if(ready) return;
-      ev.preventDefault();
-      document.getElementById('hubungi').scrollIntoView({behavior:'smooth',block:'center'});
-      if (!status || status.hidden) setStatus(FALLBACK_TEXT);
+  buttons.forEach(function(btn) {
+    btn.addEventListener('click', function(event) {
+      if (ready) return;
+      event.preventDefault();
+      document.getElementById('hubungi').scrollIntoView({behavior:'smooth', block:'center'});
+      if (!status || status.hidden) setStatus('WhatsApp belum dapat disambungkan. Sila semak kod referral anda.');
     });
   });
 
-  // V34: Code.gs injects the VERIFIED referral result into the HTML on the server.
-  // No dependence on google.script.url.getLocation(), iframe query strings or
-  // asynchronous google.script.run calls before WhatsApp buttons can work.
-  // The marker is a harmless string if files from different versions are mixed.
-  const verifiedReferral = '[[GOS_VERIFIED_REFERRAL]]';
-  if (typeof verifiedReferral === 'string'){
-    reset('Fail Index.html dan Code.gs tidak sepadan. Sila kemas kini kedua-duanya ke V34.');
-  } else if (verifiedReferral && verifiedReferral.ok === true){
-    activate(verifiedReferral);
-  } else if (verifiedReferral && verifiedReferral.reason === 'missing'){
-    reset('');
-  } else if (verifiedReferral && verifiedReferral.reason === 'invalid'){
-    reset('Kod referral pada pautan ini tidak sah. Sila minta pautan yang betul daripada leader anda.');
-  } else {
-    reset('Link referral ini belum dapat disahkan. Sila minta link yang betul daripada leader anda.');
+  // Debug display shows the GITHUB frontend version, independent of the GAS deployment.
+  if (params.get('check') === 'version') {
+    reset('GOS GitHub V36 — sambungan JSONP tersedia');
+    return;
   }
+  if (!code) {
+    reset('Untuk chat dengan leader GOS, buka pautan yang mempunyai ?ref=KOD_LEADER.');
+    return;
+  }
+  if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
+    reset('Kod referral pada pautan ini tidak sah. Sila minta pautan yang betul daripada leader anda.');
+    return;
+  }
+
+  // Google Apps Script ContentService supports read-only JSONP across origins.
+  // Public response contains ONE verified leader's contact URL; no Sheets or Script Property IDs.
+  window.GOSReferralCallback = function(result) {
+    received = true;
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+    activate(result);
+  };
+  setStatus('Sedang sambungkan anda dengan leader…');
+  const endpoint = new URL(API_URL);
+  endpoint.searchParams.set('mode', 'jsonp');
+  endpoint.searchParams.set('callback', CALLBACK);
+  endpoint.searchParams.set('ref', code);
+  apiScript = document.createElement('script');
+  apiScript.async = true;
+  apiScript.src = endpoint.toString();
+  apiScript.onerror = function() {
+    if (!received) reset('Sambungan referral belum berjaya. Sila cuba muat semula halaman.');
+  };
+  timeoutId = window.setTimeout(function() {
+    if (!received) reset('Pengesahan referral mengambil masa terlalu lama. Sila muat semula halaman.');
+  }, 15000);
+  document.head.appendChild(apiScript);
 })();
 </script></body>
 </html>
