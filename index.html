@@ -684,10 +684,10 @@ header .nav{min-height:100px}
 <div class="mobile-cta"><a aria-disabled="true" class="btn" data-referral-cta="true" href="#hubungi" rel="noopener noreferrer" target="_blank" title="Pautan WhatsApp akan disambungkan mengikut kod referral leader">Jom tanya dulu</a></div>
 <script>document.getElementById('year').textContent=String(new Date().getFullYear());</script>
 <script>
-(function(){
+(function () {
   'use strict';
-  // GOS V36: GitHub Pages is STATIC. Resolve referral with the Google Apps Script JSONP endpoint.
-  // No google.script.run, Apps Script HTML template variables or placeholder markers on GitHub.
+  // GOS V37 — Frontend hosted on GitHub Pages, referral API hosted on Google Apps Script.
+  // This is the Apps Script /exec deployment URL (not the GitHub URL).
   const API_URL = 'https://script.google.com/macros/s/AKfycbxcYJUw1o-c7Odg3W3ZN2WTNeixRXpOAzUaTIqJmS4QjPXcfCiyqClmUqHMvFF_4SvgnA/exec';
   const CALLBACK = 'GOSReferralCallback';
   const buttons = Array.from(document.querySelectorAll('[data-referral-cta]'));
@@ -702,28 +702,56 @@ header .nav{min-height:100px}
 
   function setStatus(message) {
     if (!status) return;
-    status.textContent = message;
+    status.textContent = message || '';
     status.hidden = !message;
   }
-  function reset(message) {
+
+  function disableWhatsApp(message) {
     ready = false;
     if (leaderTag) leaderTag.hidden = true;
-    buttons.forEach(function(btn) {
+    buttons.forEach(function (btn) {
       btn.href = '#hubungi';
       btn.setAttribute('aria-disabled', 'true');
+      btn.removeAttribute('target');
     });
     setStatus(message);
   }
-  function activate(data) {
-    // Fail closed: never route a visitor to an unverified or malformed WhatsApp link.
-    const url = data && data.whatsappUrl;
-    if (!data || data.ok !== true || typeof url !== 'string' ||
-      !/^https:\/\/wa\.me\/601\d{8,9}\?text=.+$/.test(url)) {
-      reset('Kod referral ini belum dapat disahkan. Sila semak pautan dengan leader anda.');
+
+  function showPublicLanding() {
+    // A public link without a referral is a valid page, not an error.
+    // Never invent or silently select a leader's WhatsApp number.
+    ready = false;
+    if (leaderTag) leaderTag.hidden = true;
+    setStatus('');
+    const labels = [
+      'Kenali peluang',
+      'Lihat cara bermula',
+      'Kenali cara bermula',
+      'Lihat cara bermula'
+    ];
+    buttons.forEach(function (btn, index) {
+      btn.href = '#peluang';
+      btn.textContent = labels[index] || 'Lihat cara bermula';
+      btn.removeAttribute('target');
+      btn.removeAttribute('rel');
+      btn.removeAttribute('title');
+      btn.setAttribute('aria-disabled', 'false');
+      btn.dataset.publicMode = 'true';
+    });
+    const finalTitle = document.querySelector('#hubungi h2');
+    if (finalTitle) finalTitle.textContent = 'Berminat untuk tahu lebih lanjut? Terokai peluang bersama GOS.';
+  }
+
+  function activate(result) {
+    const url = result && result.whatsappUrl;
+    // Client-side check is secondary; Code.gs is the source of verified records.
+    if (!result || result.ok !== true || typeof url !== 'string' ||
+        !/^https:\/\/wa\.me\/601\d{8,9}\?text=.+$/.test(url)) {
+      disableWhatsApp('Kod referral tidak dapat disahkan. Sila semak pautan dengan leader anda.');
       return;
     }
     ready = true;
-    buttons.forEach(function(btn) {
+    buttons.forEach(function (btn) {
       btn.href = url;
       btn.target = '_blank';
       btn.rel = 'noopener noreferrer';
@@ -731,42 +759,46 @@ header .nav{min-height:100px}
       btn.removeAttribute('title');
     });
     if (leaderTag) {
-      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(data.leaderName || 'leader GOS').slice(0, 70);
+      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(result.leaderName || 'leader GOS').slice(0, 70);
       leaderTag.hidden = false;
     }
     setStatus('');
   }
-  buttons.forEach(function(btn) {
-    btn.addEventListener('click', function(event) {
-      if (ready) return;
+
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function (event) {
+      if (ready || btn.dataset.publicMode === 'true') return;
       event.preventDefault();
-      document.getElementById('hubungi').scrollIntoView({behavior:'smooth', block:'center'});
-      if (!status || status.hidden) setStatus('WhatsApp belum dapat disambungkan. Sila semak kod referral anda.');
+      const destination = document.getElementById('hubungi');
+      if (destination) destination.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   });
 
-  // Debug display shows the GITHUB frontend version, independent of the GAS deployment.
   if (params.get('check') === 'version') {
-    reset('GOS GitHub V36 — sambungan JSONP tersedia');
+    // Diagnostic only, never shown on the normal public landing page.
+    showPublicLanding();
+    setStatus('GOS GitHub V37 — frontend aktif');
     return;
   }
   if (!code) {
-    reset('Untuk chat dengan leader GOS, buka pautan yang mempunyai ?ref=KOD_LEADER.');
+    showPublicLanding();
     return;
   }
   if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
-    reset('Kod referral pada pautan ini tidak sah. Sila minta pautan yang betul daripada leader anda.');
+    disableWhatsApp('Kod referral pada pautan ini tidak sah. Sila semak dengan leader anda.');
     return;
   }
 
-  // Google Apps Script ContentService supports read-only JSONP across origins.
-  // Public response contains ONE verified leader's contact URL; no Sheets or Script Property IDs.
-  window.GOSReferralCallback = function(result) {
+  // Fixed callback avoids executing user-selected JavaScript. No cross-origin fetch needed.
+  // Script Properties and sheet data never appear in GitHub's HTML.
+  window.GOSReferralCallback = function (result) {
     received = true;
     if (timeoutId !== null) window.clearTimeout(timeoutId);
+    if (apiScript) apiScript.remove();
     activate(result);
   };
-  setStatus('Sedang sambungkan anda dengan leader…');
+
+  setStatus('Sedang mengesahkan pautan WhatsApp…');
   const endpoint = new URL(API_URL);
   endpoint.searchParams.set('mode', 'jsonp');
   endpoint.searchParams.set('callback', CALLBACK);
@@ -774,12 +806,19 @@ header .nav{min-height:100px}
   apiScript = document.createElement('script');
   apiScript.async = true;
   apiScript.src = endpoint.toString();
-  apiScript.onerror = function() {
-    if (!received) reset('Sambungan referral belum berjaya. Sila cuba muat semula halaman.');
+  apiScript.onerror = function () {
+    if (!received) {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      disableWhatsApp('Sambungan WhatsApp belum tersedia. Sila cuba semula atau hubungi leader anda.');
+      console.error('GOS referral API failed to load. Verify the Apps Script /exec deployment URL, version and Anyone access:', API_URL);
+    }
   };
-  timeoutId = window.setTimeout(function() {
-    if (!received) reset('Pengesahan referral mengambil masa terlalu lama. Sila muat semula halaman.');
-  }, 15000);
+  timeoutId = window.setTimeout(function () {
+    if (!received) {
+      disableWhatsApp('Pengesahan pautan mengambil masa terlalu lama. Sila cuba semula.');
+      console.error('GOS referral API timeout. Verify Apps Script deployment:', API_URL);
+    }
+  }, 12000);
   document.head.appendChild(apiScript);
 })();
 </script></body>
