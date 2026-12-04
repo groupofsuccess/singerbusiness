@@ -691,181 +691,205 @@ header .nav{min-height:100px}
 <footer><div class="wrap foot"><p><strong>GOS × Singer</strong> · Maklumat harga dan komisen berpandukan terma semasa.</p><p>© <span id="year">2026</span> GOS.</p></div></footer>
 <div class="mobile-cta"><a aria-disabled="true" class="btn" data-referral-cta="true" href="#hubungi" rel="noopener noreferrer" target="_blank" title="Pautan WhatsApp akan disambungkan mengikut kod referral leader">Jom tanya dulu</a></div>
 <script>document.getElementById('year').textContent=String(new Date().getFullYear());</script>
-<script>
+<script id="gos-referral-v40">
+/* GOS Singer Business V40 — cookie-free Fetch API with JSONP compatibility fallback.
+ * Read-only referral lookup. Never trust or hardcode a leader number in this page.
+ */
 (() => {
   'use strict';
 
   const API_URL = 'https://script.google.com/macros/s/AKfycbxcYJUw1o-c7Odg3W3ZN2WTNeixRXpOAzUaTIqJmS4QjPXcfCiyqClmUqHMvFF_4SvgnA/exec';
-  const CALLBACK = 'GOSReferralCallback';
-  const MAX_ATTEMPTS = 3;
-  const TIMEOUT_MS = 8500;
-  const params = new URLSearchParams(window.location.search);
-  const code = String(params.get('ref') || '').trim().toUpperCase();
-  const buttons = Array.from(document.querySelectorAll('[data-referral-cta]'));
+  const CALLBACK = 'GOSReferralCallback'; // Fixed by existing Code.gs API
+  const FETCH_TIMEOUT_MS = 7000;
+  const SCRIPT_TIMEOUT_MS = 7000;
+  const params = new URLSearchParams(location.search);
+  const code = (params.get('ref') || '').trim().toUpperCase();
+  const buttons = [...document.querySelectorAll('[data-referral-cta]')];
+  const defaultLabels = buttons.map(btn => btn.textContent);
   const status = document.getElementById('referral-status');
   const leaderTag = document.getElementById('referral-leader');
   const finalTitle = document.querySelector('#hubungi h2');
-  const defaultLabels = buttons.map((btn) => btn.textContent);
-
   let ready = false;
-  let received = false;
-  let attempt = 0;
-  let timeoutId = null;
-  let retryId = null;
-  let scriptEl = null;
+  let publicMode = false;
+  let pending = null;
+  let requestSerial = 0;
 
-  function setStatus(message) {
+  function showStatus(message = '') {
     if (!status) return;
-    status.textContent = message || '';
+    status.textContent = message;
     status.hidden = !message;
   }
 
-  function clearPending() {
-    if (timeoutId !== null) { clearTimeout(timeoutId); timeoutId = null; }
-    if (retryId !== null) { clearTimeout(retryId); retryId = null; }
-    if (scriptEl) {
-      scriptEl.onerror = null;
-      scriptEl.onload = null;
-      scriptEl.remove();
-      scriptEl = null;
-    }
-  }
-
-  function updateButtons(updateFn) {
-    buttons.forEach((btn, index) => updateFn(btn, index));
+  function makeEndpoint() {
+    const url = new URL(API_URL);
+    url.searchParams.set('mode', 'jsonp');
+    url.searchParams.set('callback', CALLBACK);
+    url.searchParams.set('ref', code);
+    url.searchParams.set('_req', `${Date.now()}-${++requestSerial}`);
+    return url.toString();
   }
 
   function showPublicLanding() {
-    clearPending();
-    if (leaderTag) leaderTag.hidden = true;
-    setStatus('');
+    publicMode = true;
     ready = false;
-    const publicLabels = ['Kenali peluang', 'Lihat cara bermula', 'Kenali cara bermula', 'Lihat cara bermula'];
-    updateButtons((btn, index) => {
+    if (leaderTag) leaderTag.hidden = true;
+    showStatus();
+    const labels = ['Kenali peluang', 'Lihat cara bermula', 'Kenali cara bermula', 'Lihat cara bermula'];
+    buttons.forEach((btn, index) => {
       btn.href = '#peluang';
-      btn.textContent = publicLabels[index] || 'Lihat cara bermula';
+      btn.textContent = labels[index] || 'Lihat cara bermula';
       btn.removeAttribute('target');
       btn.removeAttribute('rel');
       btn.removeAttribute('title');
       btn.setAttribute('aria-disabled', 'false');
-      btn.dataset.publicMode = 'true';
     });
-    if (finalTitle) finalTitle.textContent = 'Berminat untuk tahu lebih lanjut? Terokai peluang bersama GOS.';
+    if (finalTitle) {
+      finalTitle.textContent = 'Berminat untuk tahu lebih lanjut? Terokai peluang bersama GOS.';
+    }
   }
 
   function disableWhatsApp(message) {
-    clearPending();
     ready = false;
     if (leaderTag) leaderTag.hidden = true;
-    updateButtons((btn, index) => {
+    buttons.forEach((btn, index) => {
       btn.href = '#hubungi';
       btn.textContent = defaultLabels[index];
-      btn.setAttribute('aria-disabled', 'true');
       btn.removeAttribute('target');
       btn.removeAttribute('rel');
       btn.removeAttribute('title');
-      delete btn.dataset.publicMode;
+      btn.setAttribute('aria-disabled', 'true');
     });
-    setStatus(message);
+    showStatus(message);
   }
 
-  function enableWhatsApp(data) {
+  function activateReferral(data) {
     const url = data && data.whatsappUrl;
-    if (!data || data.ok !== true || typeof url !== 'string' || !/^https:\/\/wa\.me\/601\d{8,9}\?text=.+$/.test(url)) {
+    // A successful response must contain one Malaysian wa.me link with text.
+    // Invalid/inactive/missing codes must never select another leader.
+    if (!data || data.ok !== true || typeof url !== 'string' ||
+        !/^https:\/\/wa\.me\/601\d{8,9}\?text=.+$/.test(url)) {
       disableWhatsApp('Kod referral tidak dapat disahkan. Sila semak pautan dengan leader anda.');
       return;
     }
     ready = true;
-    updateButtons((btn) => {
+    buttons.forEach(btn => {
       btn.href = url;
       btn.target = '_blank';
       btn.rel = 'noopener noreferrer';
-      btn.setAttribute('aria-disabled', 'false');
       btn.removeAttribute('title');
-      delete btn.dataset.publicMode;
+      btn.setAttribute('aria-disabled', 'false');
     });
     if (leaderTag) {
-      leaderTag.textContent = 'Anda akan berhubung dengan: ' + String(data.leaderName || 'leader GOS').slice(0, 70);
+      leaderTag.textContent = 'Anda akan berhubung dengan: ' +
+        String(data.leaderName || 'leader GOS').slice(0, 70);
       leaderTag.hidden = false;
     }
-    setStatus('');
+    showStatus();
   }
 
-  function fail(reason) {
-    if (ready || received) return;
-    clearPending();
-    if (attempt < MAX_ATTEMPTS) {
-      setStatus('Sedang mengesahkan pautan WhatsApp…');
-      retryId = window.setTimeout(requestReferral, 500 * attempt);
-      return;
+  // Apps Script V39 already returns a fixed JSONP wrapper. Read it as plain text
+  // and JSON.parse the inner object; do not evaluate executable JavaScript.
+  function parseJsonpText(text) {
+    const match = text.match(/^\s*GOSReferralCallback\(\s*(\{[\s\S]*\})\s*\);?\s*$/);
+    if (!match) throw new Error('unexpected-response-format');
+    const data = JSON.parse(match[1]);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('invalid-payload');
     }
-    disableWhatsApp('Sambungan referral tidak dapat dimuatkan. Sila semak pautan atau cuba buka semula halaman.');
-    console.error('GOS referral request failed:', reason);
+    return data;
   }
 
-  window[CALLBACK] = function (result) {
-    if (received) return;
-    received = true;
-    clearPending();
-    enableWhatsApp(result);
-  };
-
-  function requestReferral() {
-    if (received || ready) return;
-    clearPending();
-    attempt += 1;
-
-    const endpoint = new URL(API_URL);
-    endpoint.searchParams.set('mode', 'jsonp');
-    endpoint.searchParams.set('callback', CALLBACK);
-    endpoint.searchParams.set('ref', code);
-    endpoint.searchParams.set('_req', String(Date.now()) + '-' + attempt);
-
-    scriptEl = document.createElement('script');
-    scriptEl.async = true;
-    scriptEl.referrerPolicy = 'no-referrer';
-    scriptEl.src = endpoint.toString();
-
-    const activeScript = scriptEl;
-    activeScript.onerror = function () {
-      if (!received && scriptEl === activeScript) fail('script-load-error');
-    };
-    activeScript.onload = function () {
-      if (!received && scriptEl === activeScript) fail('callback-not-executed');
-    };
-
-    timeoutId = window.setTimeout(function () {
-      if (!received && scriptEl === activeScript) fail('timeout');
-    }, TIMEOUT_MS);
-
-    document.head.appendChild(activeScript);
+  async function fetchWithoutGoogleCookies() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(makeEndpoint(), {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        redirect: 'follow',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error('http-' + response.status);
+      return parseJsonpText(await response.text());
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  updateButtons((btn) => {
-    btn.addEventListener('click', (event) => {
-      if (ready || btn.dataset.publicMode === 'true') return;
+  // Compatibility only: Apps Script ContentService may not expose the final
+  // cross-origin response to fetch() on every browser because of CORS.
+  // Keep the proven older path as fallback; it is never the primary request.
+  function legacyJsonpFallback() {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      let finished = false;
+      let timeout = null;
+      const finish = (error, data) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        script.onerror = null;
+        script.onload = null;
+        script.remove();
+        delete window[CALLBACK];
+        if (error) reject(error);
+        else resolve(data);
+      };
+      window[CALLBACK] = data => finish(null, data);
+      script.async = true;
+      script.referrerPolicy = 'no-referrer';
+      script.onerror = () => finish(new Error('script-load-error'));
+      script.onload = () => {
+        if (!finished) finish(new Error('jsonp-callback-not-executed'));
+      };
+      timeout = setTimeout(() => finish(new Error('jsonp-timeout')), SCRIPT_TIMEOUT_MS);
+      script.src = makeEndpoint();
+      document.head.appendChild(script);
+    });
+  }
+
+  async function verifyReferral() {
+    if (ready || publicMode || pending) return pending;
+    showStatus('Sedang mengesahkan pautan WhatsApp…');
+    pending = (async () => {
+      let data;
+      try {
+        data = await fetchWithoutGoogleCookies();
+      } catch (fetchError) {
+        // No leader details or phone numbers are written into the console.
+        console.warn('GOS: cookie-free fetch unavailable; using compatibility fallback (' +
+          String(fetchError.message || fetchError) + ').');
+        data = await legacyJsonpFallback();
+      }
+      activateReferral(data);
+    })().catch(error => {
+      console.error('GOS referral connection unavailable (' +
+        String(error.message || error) + ').');
+      disableWhatsApp('Sambungan referral tidak dapat dimuatkan. Sila cuba buka semula halaman.');
+    }).finally(() => {
+      pending = null;
+    });
+    return pending;
+  }
+
+  buttons.forEach(btn => {
+    btn.addEventListener('click', event => {
+      if (ready || publicMode) return;
       event.preventDefault();
       document.getElementById('hubungi')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (attempt >= MAX_ATTEMPTS && !received) {
-        attempt = 0;
-        requestReferral();
-        setStatus('Mencuba semula sambungan WhatsApp…');
-      }
+      if (!pending) verifyReferral();
     });
   });
 
   if (!code) {
     showPublicLanding();
-    return;
-  }
-
-  if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
+  } else if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
     disableWhatsApp('Kod referral pada pautan ini tidak sah. Sila semak dengan leader anda.');
-    return;
+  } else {
+    verifyReferral();
   }
-
-  setStatus('Sedang mengesahkan pautan WhatsApp…');
-  requestReferral();
 })();
 </script></body>
 </html>
